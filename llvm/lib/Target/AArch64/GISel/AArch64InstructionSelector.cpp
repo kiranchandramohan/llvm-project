@@ -103,6 +103,7 @@ private:
 
   // An early selection function that runs before the selectImpl() call.
   bool earlySelect(MachineInstr &I);
+  bool trySelectAddOverflowCarry(MachineInstr &I);
 
   /// Save state that is shared between select calls, call select on \p I and
   /// then restore the saved state. This can be used to recursively call select
@@ -2320,6 +2321,63 @@ bool AArch64InstructionSelector::contractCrossBankCopyIntoStore(
   return true;
 }
 
+// Fold an addition of an unsigned overflow bit into CINC. The overflow's sum
+// must be dead so that we can emit the flag-setting addition at the consumer
+// without moving a live result or duplicating the addition.
+bool AArch64InstructionSelector::trySelectAddOverflowCarry(MachineInstr &I) {
+  MachineRegisterInfo &MRI = *MIB.getMRI();
+  Register Dst = I.getOperand(0).getReg();
+  LLT Ty = MRI.getType(Dst);
+  if (Ty != LLT::scalar(32) && Ty != LLT::scalar(64))
+    return false;
+
+  auto MatchCarry = [&](Register Reg) -> MachineInstr * {
+    if (!MRI.hasOneNonDBGUse(Reg))
+      return nullptr;
+
+    // Legalization can represent zext(carry) as and(anyext(carry), 1).
+    Register Src;
+    bool Masked = mi_match(Reg, MRI, m_GAnd(m_Reg(Src), m_SpecificICst(1)));
+    if (Masked) {
+      Reg = Src;
+      if (!MRI.hasOneNonDBGUse(Reg))
+        return nullptr;
+    }
+
+    MachineInstr *Def = MRI.getVRegDef(Reg);
+    if (Def->getOpcode() == TargetOpcode::G_ZEXT ||
+        (Masked && Def->getOpcode() == TargetOpcode::G_ANYEXT)) {
+      Reg = Def->getOperand(1).getReg();
+      if (!MRI.hasOneNonDBGUse(Reg))
+        return nullptr;
+      Def = MRI.getVRegDef(Reg);
+    }
+
+    if (Def->getOpcode() != TargetOpcode::G_UADDO ||
+        Def->getOperand(1).getReg() != Reg ||
+        !MRI.use_nodbg_empty(Def->getOperand(0).getReg()) ||
+        Def->getParent() != I.getParent())
+      return nullptr;
+    return Def;
+  };
+
+  Register Base = I.getOperand(1).getReg();
+  MachineInstr *Overflow = MatchCarry(I.getOperand(2).getReg());
+  if (!Overflow) {
+    Base = I.getOperand(2).getReg();
+    Overflow = MatchCarry(I.getOperand(1).getReg());
+    if (!Overflow)
+      return false;
+  }
+
+  // Emit both instructions together rather than relying on flags surviving
+  // from the original overflow instruction to the consuming addition.
+  emitCMN(Overflow->getOperand(2), Overflow->getOperand(3), MIB);
+  emitCSINC(Dst, Base, Base, AArch64CC::LO, MIB);
+  I.eraseFromParent();
+  return true;
+}
+
 bool AArch64InstructionSelector::earlySelect(MachineInstr &I) {
   assert(I.getParent() && "Instruction should be in a basic block!");
   assert(I.getParent()->getParent() && "Instruction should be in a function!");
@@ -2390,6 +2448,9 @@ bool AArch64InstructionSelector::earlySelect(MachineInstr &I) {
   }
 
   case TargetOpcode::G_ADD: {
+    if (trySelectAddOverflowCarry(I))
+      return true;
+
     // Check if this is being fed by a G_ICMP on either side.
     //
     // (cmp pred, x, y) + z

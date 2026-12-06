@@ -7,8 +7,7 @@ define i32 @add_carry_i32(i32 %a, i32 %b, i32 %hi) {
 ; CHECK-LABEL: add_carry_i32:
 ; CHECK:       // %bb.0:
 ; CHECK-NEXT:    cmn w0, w1
-; CHECK-NEXT:    cset w8, hs
-; CHECK-NEXT:    add w0, w2, w8
+; CHECK-NEXT:    cinc w0, w2, hs
 ; CHECK-NEXT:    ret
   %pair = call { i32, i1 } @llvm.uadd.with.overflow.i32(i32 %a, i32 %b)
   %carry = extractvalue { i32, i1 } %pair, 1
@@ -21,8 +20,7 @@ define i32 @add_carry_i32_commuted(i32 %a, i32 %b, i32 %hi) {
 ; CHECK-LABEL: add_carry_i32_commuted:
 ; CHECK:       // %bb.0:
 ; CHECK-NEXT:    cmn w0, w1
-; CHECK-NEXT:    cset w8, hs
-; CHECK-NEXT:    add w0, w8, w2
+; CHECK-NEXT:    cinc w0, w2, hs
 ; CHECK-NEXT:    ret
   %pair = call { i32, i1 } @llvm.uadd.with.overflow.i32(i32 %a, i32 %b)
   %carry = extractvalue { i32, i1 } %pair, 1
@@ -67,12 +65,11 @@ define i32 @add_carry_i32_carry_used(i32 %a, i32 %b, i32 %hi, ptr %out) {
 define i32 @add_carry_i32_intervening_compare(i32 %a, i32 %b, i32 %hi, ptr %out) {
 ; CHECK-LABEL: add_carry_i32_intervening_compare:
 ; CHECK:       // %bb.0:
-; CHECK-NEXT:    cmn w0, w1
-; CHECK-NEXT:    cset w8, hs
 ; CHECK-NEXT:    cmp w0, w2
-; CHECK-NEXT:    cset w9, lo
-; CHECK-NEXT:    add w0, w2, w8
-; CHECK-NEXT:    strb w9, [x3]
+; CHECK-NEXT:    cset w8, lo
+; CHECK-NEXT:    cmn w0, w1
+; CHECK-NEXT:    cinc w0, w2, hs
+; CHECK-NEXT:    strb w8, [x3]
 ; CHECK-NEXT:    ret
   %pair = call { i32, i1 } @llvm.uadd.with.overflow.i32(i32 %a, i32 %b)
   %carry = extractvalue { i32, i1 } %pair, 1
@@ -87,9 +84,7 @@ define i64 @add_carry_i64(i64 %a, i64 %b, i64 %hi) {
 ; CHECK-LABEL: add_carry_i64:
 ; CHECK:       // %bb.0:
 ; CHECK-NEXT:    cmn x0, x1
-; CHECK-NEXT:    cset w8, hs
-; CHECK-NEXT:    and x8, x8, #0x1
-; CHECK-NEXT:    add x0, x2, x8
+; CHECK-NEXT:    cinc x0, x2, hs
 ; CHECK-NEXT:    ret
   %pair = call { i64, i1 } @llvm.uadd.with.overflow.i64(i64 %a, i64 %b)
   %carry = extractvalue { i64, i1 } %pair, 1
@@ -102,9 +97,7 @@ define i64 @add_carry_i64_commuted(i64 %a, i64 %b, i64 %hi) {
 ; CHECK-LABEL: add_carry_i64_commuted:
 ; CHECK:       // %bb.0:
 ; CHECK-NEXT:    cmn x0, x1
-; CHECK-NEXT:    cset w8, hs
-; CHECK-NEXT:    and x8, x8, #0x1
-; CHECK-NEXT:    add x0, x8, x2
+; CHECK-NEXT:    cinc x0, x2, hs
 ; CHECK-NEXT:    ret
   %pair = call { i64, i1 } @llvm.uadd.with.overflow.i64(i64 %a, i64 %b)
   %carry = extractvalue { i64, i1 } %pair, 1
@@ -151,13 +144,11 @@ define i64 @add_carry_i64_carry_used(i64 %a, i64 %b, i64 %hi, ptr %out) {
 define i64 @add_carry_i64_intervening_compare(i64 %a, i64 %b, i64 %hi, ptr %out) {
 ; CHECK-LABEL: add_carry_i64_intervening_compare:
 ; CHECK:       // %bb.0:
-; CHECK-NEXT:    cmn x0, x1
-; CHECK-NEXT:    cset w8, hs
 ; CHECK-NEXT:    cmp x0, x2
-; CHECK-NEXT:    and x8, x8, #0x1
-; CHECK-NEXT:    cset w9, lo
-; CHECK-NEXT:    add x0, x2, x8
-; CHECK-NEXT:    strb w9, [x3]
+; CHECK-NEXT:    cset w8, lo
+; CHECK-NEXT:    cmn x0, x1
+; CHECK-NEXT:    cinc x0, x2, hs
+; CHECK-NEXT:    strb w8, [x3]
 ; CHECK-NEXT:    ret
   %pair = call { i64, i1 } @llvm.uadd.with.overflow.i64(i64 %a, i64 %b)
   %carry = extractvalue { i64, i1 } %pair, 1
